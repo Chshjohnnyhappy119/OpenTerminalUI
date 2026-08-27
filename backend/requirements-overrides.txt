@@ -1,0 +1,3 @@
+# kiteconnect 5.2.1 pins a 2019 Autobahn release affected by PYSEC-2020-25.
+# The public APIs used by KiteTicker remain compatible with maintained releases.
+autobahn>=20.12.3

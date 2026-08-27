@@ -8,7 +8,7 @@ import asyncio
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
-from xml.etree import ElementTree as ET
+from defusedxml import ElementTree as ET
 from typing import Any
 
 from fastapi import APIRouter, Body, HTTPException, Query
@@ -128,7 +128,7 @@ def _to_iso_from_epoch(value: Any) -> str | None:
 
 def _stable_id(url: str, title: str, published_at: str) -> str:
     key = f"{url}|{title}|{published_at}".encode("utf-8")
-    return hashlib.sha1(key).hexdigest()[:16]
+    return hashlib.sha256(key).hexdigest()[:16]
 
 
 def _normalize_items(rows: list[dict[str, Any]]) -> list[dict[str, str]]:

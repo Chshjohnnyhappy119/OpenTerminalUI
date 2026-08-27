@@ -4,7 +4,7 @@ from backend.tca.schemas import TCAResponse, TCATradeStat, TCAAggregates
 def generate_tca_report(window: str) -> TCAResponse:
     # Deterministic pseudo-random generation based on window string to allow stable testing
     seed_str = f"tca_seed_{window}"
-    h = hashlib.md5(seed_str.encode()).hexdigest()
+    h = hashlib.sha256(seed_str.encode()).hexdigest()
     base_slippage = (int(h[:4], 16) / 65535.0) * 5.0 # 0 to 5.0 expected slippage
 
     trades = []

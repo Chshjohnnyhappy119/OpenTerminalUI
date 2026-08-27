@@ -49,35 +49,34 @@ def test_pure_jump_markov_vol_strategy_runs() -> None:
     assert set(int(v) for v in out.signals.tolist()).issubset({-1, 0, 1})
 
 
-def test_inline_strategy_captures_stdout() -> None:
+def test_inline_strategy_is_disabled() -> None:
     code = """
 def generate_signals(df, context):
     print("hello strategy")
     return [1 if i % 2 == 0 else 0 for i in range(len(df))]
 """
-    out = StrategyRunner(timeout_seconds=1.0).run(code, _frame(), {})
-    assert "hello strategy" in out.stdout
-    assert set(int(v) for v in out.signals.tolist()).issubset({-1, 0, 1})
+    with pytest.raises(ValueError, match="disabled in the secure build"):
+        StrategyRunner(timeout_seconds=1.0).run(code, _frame(), {})
 
 
-def test_inline_strategy_timeout() -> None:
+def test_inline_strategy_loop_is_rejected_without_execution() -> None:
     code = """
 def generate_signals(df, context):
     for _ in range(10**8):
         pass
     return [0 for _ in range(len(df))]
 """
-    with pytest.raises(TimeoutError):
+    with pytest.raises(ValueError, match="disabled in the secure build"):
         StrategyRunner(timeout_seconds=0.05).run(code, _frame(), {})
 
 
-def test_inline_strategy_blocks_imports() -> None:
+def test_inline_strategy_import_is_rejected_without_execution() -> None:
     code = """
 import os
 def generate_signals(df, context):
     return [0 for _ in range(len(df))]
 """
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="disabled in the secure build"):
         StrategyRunner(timeout_seconds=0.2).run(code, _frame(), {})
 
 

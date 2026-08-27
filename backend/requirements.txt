@@ -9,6 +9,9 @@ pydantic
 PyYAML
 requests
 httpx
+# Required by Starlette's TestClient in current releases; kept alongside httpx
+# because application providers still use the original httpx API.
+httpx2
 aiohttp
 h2
 redis
@@ -17,7 +20,7 @@ kiteconnect
 nsepython>=2.97
 nsetools>=1.0.10
 mibian>=0.1.3
-python-jose
+PyJWT[crypto]
 passlib[bcrypt]
 bcrypt==4.0.1
 alembic

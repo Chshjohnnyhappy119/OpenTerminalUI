@@ -169,7 +169,7 @@ def _enrich_columns(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def _make_sparkline(seed: str, base: float) -> list[float]:
-    h = hashlib.md5(seed.encode("utf-8")).hexdigest()
+    h = hashlib.sha256(seed.encode("utf-8")).hexdigest()
     points: list[float] = []
     current = base if base > 0 else 100.0
     for idx in range(20):

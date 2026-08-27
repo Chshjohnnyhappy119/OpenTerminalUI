@@ -23,3 +23,20 @@ def test_cache_signing_key_fails_fast_in_non_dev(monkeypatch) -> None:
 
     with pytest.raises(RuntimeError, match="CACHE_SIGNING_KEY"):
         security_module.get_cache_signing_key()
+
+
+def test_short_jwt_secret_is_rejected_in_production(monkeypatch) -> None:
+    monkeypatch.setenv("OPENTERMINALUI_ENV", "production")
+    monkeypatch.setenv("JWT_SECRET_KEY", "too-short")
+    security_module._ephemeral_secrets.clear()
+
+    with pytest.raises(RuntimeError, match="at least 32 characters"):
+        security_module.get_jwt_secret()
+
+
+def test_short_jwt_secret_is_replaced_in_development(monkeypatch) -> None:
+    monkeypatch.setenv("OPENTERMINALUI_ENV", "development")
+    monkeypatch.setenv("JWT_SECRET_KEY", "too-short")
+    security_module._ephemeral_secrets.clear()
+
+    assert len(security_module.get_jwt_secret()) >= 32

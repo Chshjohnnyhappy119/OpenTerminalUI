@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import re
 import secrets
+import os
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from passlib.context import CryptContext
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -31,13 +32,8 @@ class LoginRequest(BaseModel):
     password: str
 
 
-class RefreshRequest(BaseModel):
-    refresh_token: str
-
-
 class ForgotAccessRequest(BaseModel):
     email: str
-    new_password: str
 
 
 class UserResponse(BaseModel):
@@ -50,7 +46,6 @@ class UserResponse(BaseModel):
 
 class TokenPairResponse(BaseModel):
     access_token: str
-    refresh_token: str
     token_type: str = "bearer"
 
 
@@ -71,7 +66,25 @@ def _validate_password(password: str) -> None:
         raise HTTPException(status_code=400, detail="Password must be at most 72 bytes")
 
 
-def _build_token_pair(db: Session, user: User) -> TokenPairResponse:
+_REFRESH_COOKIE = "otui_refresh"
+
+
+def _set_refresh_cookie(response: Response, token: str) -> None:
+    production = os.getenv("OPENTERMINALUI_ENV", "development").strip().lower() not in {
+        "dev", "development", "local", "test", "testing"
+    }
+    response.set_cookie(
+        key=_REFRESH_COOKIE,
+        value=token,
+        httponly=True,
+        secure=production,
+        samesite="strict",
+        max_age=7 * 24 * 60 * 60,
+        path="/api/auth",
+    )
+
+
+def _build_token_pair(db: Session, user: User, response: Response) -> TokenPairResponse:
     jti = secrets.token_hex(16)
     access = create_access_token(subject=user.id, email=user.email, role=user.role.value)
     refresh = create_refresh_token(subject=user.id, email=user.email, role=user.role.value, jti=jti)
@@ -85,7 +98,8 @@ def _build_token_pair(db: Session, user: User) -> TokenPairResponse:
         )
     )
     db.commit()
-    return TokenPairResponse(access_token=access, refresh_token=refresh)
+    _set_refresh_cookie(response, refresh)
+    return TokenPairResponse(access_token=access)
 
 
 @router.post("/register", response_model=UserResponse)
@@ -116,7 +130,7 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> UserRes
 
 
 @router.post("/login", response_model=TokenPairResponse)
-def login(payload: LoginRequest, db: Session = Depends(get_db)) -> TokenPairResponse:
+def login(payload: LoginRequest, response: Response, db: Session = Depends(get_db)) -> TokenPairResponse:
     email = _normalize_email(payload.email)
     user = db.query(User).filter(User.email == email).first()
     if not user or not pwd_context.verify(payload.password, user.hashed_password):
@@ -125,13 +139,16 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)) -> TokenPairResp
     user.last_login = datetime.now(timezone.utc).replace(tzinfo=None)
     db.commit()
 
-    return _build_token_pair(db, user)
+    return _build_token_pair(db, user, response)
 
 
 @router.post("/refresh", response_model=TokenPairResponse)
-def refresh(payload: RefreshRequest, db: Session = Depends(get_db)) -> TokenPairResponse:
+def refresh(request: Request, response: Response, db: Session = Depends(get_db)) -> TokenPairResponse:
+    refresh_token = request.cookies.get(_REFRESH_COOKIE)
+    if not refresh_token:
+        raise HTTPException(status_code=401, detail="Missing refresh token")
     try:
-        decoded = decode_token(payload.refresh_token)
+        decoded = decode_token(refresh_token)
     except ValueError as exc:
         raise HTTPException(status_code=401, detail="Invalid refresh token") from exc
 
@@ -158,24 +175,31 @@ def refresh(payload: RefreshRequest, db: Session = Depends(get_db)) -> TokenPair
     row.revoked_at = datetime.now(timezone.utc).replace(tzinfo=None)
     db.commit()
 
-    return _build_token_pair(db, user)
+    return _build_token_pair(db, user, response)
 
 
-@router.post("/forgot-access", status_code=204)
+@router.post("/forgot-access", status_code=501)
 def forgot_access(payload: ForgotAccessRequest, db: Session = Depends(get_db)) -> None:
     email = _normalize_email(payload.email)
     _validate_email(email)
-    _validate_password(payload.new_password)
+    # Fail closed until an out-of-band, single-use reset-token delivery flow is
+    # configured.  Accepting a replacement password on this unauthenticated
+    # endpoint allowed anyone who knew an email address to take over the account.
+    raise HTTPException(status_code=501, detail="Self-service password reset is disabled; contact an administrator")
 
-    user = db.query(User).filter(User.email == email).first()
-    if not user:
-        # Keep response generic to avoid leaking whether an account exists.
-        return None
 
-    user.hashed_password = pwd_context.hash(payload.new_password)
-    db.query(RefreshToken).filter(RefreshToken.user_id == user.id, RefreshToken.revoked_at.is_(None)).update(
-        {RefreshToken.revoked_at: datetime.now(timezone.utc).replace(tzinfo=None)},
-        synchronize_session=False,
-    )
-    db.commit()
-    return None
+@router.post("/logout", status_code=204)
+def logout(request: Request, response: Response, db: Session = Depends(get_db)) -> None:
+    token = request.cookies.get(_REFRESH_COOKIE)
+    if token:
+        try:
+            decoded = decode_token(token)
+            jti = str(decoded.get("jti") or "")
+            if jti:
+                row = db.query(RefreshToken).filter(RefreshToken.jti == jti).first()
+                if row and row.revoked_at is None:
+                    row.revoked_at = datetime.now(timezone.utc).replace(tzinfo=None)
+                    db.commit()
+        except ValueError:
+            pass
+    response.delete_cookie(_REFRESH_COOKIE, path="/api/auth", samesite="strict")

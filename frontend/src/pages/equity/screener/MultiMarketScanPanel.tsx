@@ -95,6 +95,11 @@ function parseFormulaToFilters(formula: string): ScreenerScanFilter[] {
 
 function highlightFormula(formula: string): string {
   return formula
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/\"/g, "&quot;")
+    .replace(/'/g, "&#39;")
     .replace(/(AND|OR|NOT|\(|\))/gi, "<span class='text-terminal-accent'>$1</span>")
     .replace(/\b(PE|ROE|ROIC|DIVIDENDYIELD|MARKETCAP|DEBTTOEQUITY)\b/gi, "<span class='text-blue-300'>$1</span>")
     .replace(/([<>]=?|!=|=)/g, "<span class='text-amber-300'>$1</span>")

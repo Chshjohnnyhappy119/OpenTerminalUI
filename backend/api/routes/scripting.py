@@ -1,17 +1,11 @@
 from __future__ import annotations
 
-import ast
-import io
-import queue
-import threading
-import traceback
 from datetime import datetime, timezone
 from typing import Any
 from uuid import uuid4
-from contextlib import redirect_stdout
 
 import pandas as pd
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 from backend.core.models import PythonExecuteRequest, PythonExecuteResponse
 from backend.models.user_script import (
@@ -24,72 +18,13 @@ from backend.models.user_script import (
     UserScriptUpdateRequest,
 )
 from backend.services.openscript_compiler import CompileResult, OpenScriptCompiler
+from backend.auth.deps import require_role
+from backend.models.user import User
 
 router = APIRouter()
 
-_BLOCKED_MODULES = {"os", "sys", "subprocess", "socket", "pathlib", "shutil", "ctypes", "importlib"}
 _COMPILER = OpenScriptCompiler()
 _SCRIPT_STORE: dict[str, UserScript] = {}
-
-
-def _validate_code(code: str) -> None:
-    try:
-        tree = ast.parse(code)
-    except SyntaxError as exc:
-        raise HTTPException(status_code=400, detail=f"Syntax error: {exc.msg}") from exc
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                root = alias.name.split(".")[0]
-                if root in _BLOCKED_MODULES:
-                    raise HTTPException(status_code=400, detail=f"Import blocked: {root}")
-        if isinstance(node, ast.ImportFrom):
-            root = (node.module or "").split(".")[0]
-            if root in _BLOCKED_MODULES:
-                raise HTTPException(status_code=400, detail=f"Import blocked: {root}")
-        # Block dunder access. Restricting __builtins__ and imports is not enough:
-        # `().__class__.__base__.__subclasses__()` traverses to arbitrary loaded
-        # classes (e.g. subprocess.Popen) and escapes the sandbox -> RCE.
-        if isinstance(node, ast.Attribute) and "__" in node.attr:
-            raise HTTPException(status_code=400, detail=f"Attribute access blocked: {node.attr}")
-        if isinstance(node, ast.Name) and "__" in node.id:
-            raise HTTPException(status_code=400, detail=f"Name access blocked: {node.id}")
-
-
-def _run_user_code(code: str) -> PythonExecuteResponse:
-    safe_builtins = {
-        "abs": abs,
-        "all": all,
-        "any": any,
-        "dict": dict,
-        "enumerate": enumerate,
-        "float": float,
-        "int": int,
-        "len": len,
-        "list": list,
-        "max": max,
-        "min": min,
-        "print": print,
-        "range": range,
-        "round": round,
-        "set": set,
-        "str": str,
-        "sum": sum,
-        "tuple": tuple,
-    }
-    globals_env = {"__builtins__": safe_builtins}
-    locals_env: dict[str, object] = {}
-    stdout_buf = io.StringIO()
-    try:
-        with redirect_stdout(stdout_buf):
-            exec(code, globals_env, locals_env)  # noqa: S102
-        return PythonExecuteResponse(stdout=stdout_buf.getvalue(), stderr="", result=locals_env.get("result"), timed_out=False)
-    except Exception:
-        return PythonExecuteResponse(stdout=stdout_buf.getvalue(), stderr=traceback.format_exc(limit=1), result=None, timed_out=False)
-
-
-def _run_user_code_worker(code: str, out_queue: "queue.Queue[dict]") -> None:
-    out_queue.put(_run_user_code(code).model_dump())
 
 
 def _compile_or_raise(source: str) -> CompileResult:
@@ -135,18 +70,11 @@ def _normalize_ohlcv_frame(rows: list[dict[str, Any]]) -> pd.DataFrame:
 
 
 @router.post("/v1/scripting/python/execute", response_model=PythonExecuteResponse)
-async def execute_python(payload: PythonExecuteRequest) -> PythonExecuteResponse:
-    _validate_code(payload.code)
-    timeout = max(0.1, min(float(payload.timeout_seconds), 10.0))
-    out_queue: "queue.Queue[dict]" = queue.Queue(maxsize=1)
-    worker = threading.Thread(target=_run_user_code_worker, args=(payload.code, out_queue), daemon=True)
-    worker.start()
-    worker.join(timeout=timeout)
-    if worker.is_alive():
-        return PythonExecuteResponse(stdout="", stderr="Execution timed out", result=None, timed_out=True)
-    if out_queue.empty():
-        return PythonExecuteResponse(stdout="", stderr="Execution failed", result=None, timed_out=False)
-    return PythonExecuteResponse(**out_queue.get())
+async def execute_python(
+    _payload: PythonExecuteRequest,
+    _: User = Depends(require_role("admin")),
+) -> PythonExecuteResponse:
+    raise HTTPException(status_code=404, detail="Python execution is disabled; use OpenScript instead")
 
 
 @router.post("/scripting/compile", response_model=CompileResult)

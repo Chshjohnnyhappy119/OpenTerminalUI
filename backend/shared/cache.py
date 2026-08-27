@@ -6,10 +6,11 @@ import hashlib
 import json
 import logging
 import os
-import pickle
 import sqlite3
 import threading
 import time
+from datetime import date, datetime
+from decimal import Decimal
 from typing import Any, Optional, Tuple
 
 from redis import asyncio as aioredis
@@ -172,18 +173,28 @@ class MultiTierCache:
     def build_key(self, data_type: str, symbol: str, params: Optional[dict] = None) -> str:
         s = symbol.strip().upper()
         p_str = json.dumps(params or {}, sort_keys=True)
-        h = hashlib.md5(p_str.encode()).hexdigest()
+        h = hashlib.sha256(p_str.encode()).hexdigest()
         return f"openterminalui:{data_type}:{s}:{h}"
 
     def _encode_blob(self, value: Any) -> bytes:
-        payload = pickle.dumps(value)
+        def _json_default(item: Any) -> Any:
+            if isinstance(item, (datetime, date)):
+                return item.isoformat()
+            if isinstance(item, Decimal):
+                return str(item)
+            scalar = getattr(item, "item", None)
+            if callable(scalar):
+                return scalar()
+            raise TypeError(f"Unsupported cache value type: {type(item).__name__}")
+
+        payload = json.dumps(value, default=_json_default, separators=(",", ":"), sort_keys=True).encode("utf-8")
         signature = hmac.new(self._signing_key, payload, hashlib.sha256).digest()
-        return b"v1:" + signature + payload
+        return b"v2:" + signature + payload
 
     def _decode_blob(self, blob: bytes) -> Any:
         if not isinstance(blob, (bytes, bytearray)):
             return None
-        if not blob.startswith(b"v1:") or len(blob) < 3 + 32:
+        if not blob.startswith(b"v2:") or len(blob) < 3 + 32:
             return None
         signature = blob[3:35]
         payload = blob[35:]
@@ -191,8 +202,8 @@ class MultiTierCache:
         if not hmac.compare_digest(signature, expected):
             return None
         try:
-            return pickle.loads(payload)
-        except Exception:
+            return json.loads(payload.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
             return None
 
 

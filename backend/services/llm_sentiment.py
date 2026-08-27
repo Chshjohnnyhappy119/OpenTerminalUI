@@ -65,7 +65,7 @@ def _compose(article: dict[str, Any]) -> str:
 
 
 def _content_hash(article: dict[str, Any]) -> str:
-    return hashlib.sha1(_compose(article).encode("utf-8")).hexdigest()[:16]
+    return hashlib.sha256(_compose(article).encode("utf-8")).hexdigest()[:16]
 
 
 def _normalize_articles(articles: Any) -> list[dict[str, Any]]:

@@ -2,9 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   computeIndicator,
-  getIndicatorDefaults,
   listIndicators,
-  removeCustomJsIndicator,
   upsertCustomJsIndicator,
 } from "../shared/chart/IndicatorManager";
 import type { Bar } from "oakscriptjs";
@@ -44,8 +42,8 @@ describe("indicator library deterministic behavior", () => {
     expect((first.plots.kama || []).length).toBeGreaterThan(10);
   });
 
-  it("persists custom js indicators and resolves defaults", () => {
-    const spec = upsertCustomJsIndicator({
+  it("rejects custom js indicators in the secure build", () => {
+    expect(() => upsertCustomJsIndicator({
       id: "DeterministicLine",
       name: "DeterministicLine",
       category: "Custom JS",
@@ -53,16 +51,6 @@ describe("indicator library deterministic behavior", () => {
       defaultInputs: { scale: 1 },
       script:
         "function calculate(bars, params) { return { plots: { line: bars.map((bar) => ({ time: Number(bar.time), value: Number(bar.close) * Number(params.scale || 1) })) } }; }",
-    });
-
-    const defaults = getIndicatorDefaults(spec.id);
-    expect(defaults.overlay).toBe(true);
-    expect(defaults.params).toEqual({ scale: 1 });
-
-    const computed = computeIndicator(spec.id, fixtureBars(20), { scale: 2 });
-    expect(Array.isArray(computed.plots.line)).toBe(true);
-    expect((computed.plots.line || []).length).toBe(20);
-
-    removeCustomJsIndicator(spec.id);
+    })).toThrow(/disabled in the secure build/i);
   });
 });

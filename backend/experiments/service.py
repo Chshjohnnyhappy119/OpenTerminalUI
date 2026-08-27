@@ -18,7 +18,7 @@ def get_git_revision_hash() -> str:
 def create_experiment(db: Session, request: ExperimentCreate) -> Experiment:
     # Deterministic simple hash of the config
     config_str = str(sorted(request.config.items()))
-    data_hash = hashlib.md5(config_str.encode("utf-8")).hexdigest()
+    data_hash = hashlib.sha256(config_str.encode("utf-8")).hexdigest()
 
     code_hash = get_git_revision_hash()
 

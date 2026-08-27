@@ -5,7 +5,7 @@ services:
       dockerfile: Dockerfile
     image: openterminalui:latest
     ports:
-      - "${APP_PORT:-8000}:8000"
+      - "127.0.0.1:${APP_PORT:-8000}:8000"
     environment:
       OPENTERMINALUI_ENV: "${OPENTERMINALUI_ENV:-development}"
       FMP_API_KEY: "${FMP_API_KEY:-}"
@@ -13,12 +13,13 @@ services:
       COINGECKO_API_KEY: "${COINGECKO_API_KEY:-}"
       JWT_SECRET_KEY: "${JWT_SECRET_KEY:-}"
       CACHE_SIGNING_KEY: "${CACHE_SIGNING_KEY:-}"
-      DATABASE_URL: "${DATABASE_URL:-postgresql://openterminalui:openterminalui@postgres:5432/openterminalui}"
+      DATABASE_URL: "${DATABASE_URL:-postgresql://${POSTGRES_USER:-openterminalui}:${POSTGRES_PASSWORD:?Set a strong POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-openterminalui}}"
       KITE_API_KEY: "${KITE_API_KEY:-}"
       KITE_API_SECRET: "${KITE_API_SECRET:-}"
       KITE_ACCESS_TOKEN: "${KITE_ACCESS_TOKEN:-}"
       REDIS_URL: "${REDIS_URL:-redis://redis:6379/0}"
       OPENTERMINALUI_PREFETCH_ENABLED: "${OPENTERMINALUI_PREFETCH_ENABLED:-${OPENSCREENS_PREFETCH_ENABLED:-0}}"
+      OPENTERMINALUI_WEBHOOK_ALLOWED_HOSTS: "${OPENTERMINALUI_WEBHOOK_ALLOWED_HOSTS:-}"
       # Auto-populate the instrument search universe on first boot (set 0 to disable).
       OPENTERMINALUI_INSTRUMENT_AUTOSEED: "${OPENTERMINALUI_INSTRUMENT_AUTOSEED:-1}"
       # Hours between full universe refreshes (0 = seed-on-boot only).
@@ -45,6 +46,13 @@ services:
         condition: service_started
     volumes:
       - openterminalui_data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=128m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     develop:
       watch:
         - action: rebuild
@@ -60,9 +68,8 @@ services:
     restart: unless-stopped
 
   redis:
-    image: redis:7-alpine
-    ports:
-      - "6379:6379"
+    image: redis:7-alpine@sha256:ff02b58f971e7d7d156a1267e283fcbbeee91773b6aa36c49dac28ecfe28eadf
+    command: ["redis-server", "--appendonly", "yes", "--protected-mode", "yes"]
     restart: unless-stopped
 
   postgres:
@@ -71,13 +78,11 @@ services:
     # as-is (same major version → no dump/restore migration). The second-brain RAG
     # runs `CREATE EXTENSION vector` on startup; on plain postgres:16 that fails
     # and the index silently falls back to numpy cosine.
-    image: pgvector/pgvector:0.8.3-pg16-trixie
+    image: pgvector/pgvector:0.8.3-pg16-trixie@sha256:41599f76505f3a9450355e34c83a4fd215a8099ea66fcb8b38049b15da155ee7
     environment:
       POSTGRES_DB: "${POSTGRES_DB:-openterminalui}"
       POSTGRES_USER: "${POSTGRES_USER:-openterminalui}"
-      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-openterminalui}"
-    ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set a strong POSTGRES_PASSWORD in .env}"
     volumes:
       - openterminalui_postgres_data:/var/lib/postgresql/data
     healthcheck:

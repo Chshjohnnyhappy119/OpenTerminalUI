@@ -20,6 +20,7 @@ from backend.equity.screener_v2 import FactorEngine, FactorSpec
 from backend.models import SavedFormulaORM
 from backend.services.screener_scan_service import FMPScreenerAdapter, NSEScreenerAdapter, merge_scan_rows
 from backend.services.materialized_store import load_screener_df, upsert_screener_rows
+from backend.shared.safe_expression import evaluate_expression
 
 router = APIRouter()
 DATA_DIR = Path(__file__).resolve().parents[3] / "data"
@@ -320,8 +321,7 @@ def _passes_formula(row: dict[str, Any], formula: str | None) -> bool:
     if not _formula_node_is_allowed(parsed):
         return False
     try:
-        compiled = compile(parsed, "<screener-formula>", "eval")
-        return bool(eval(compiled, {"__builtins__": {}}, vars_map))
+        return bool(evaluate_expression(parsed, vars_map))
     except Exception:
         return False
 

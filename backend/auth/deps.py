@@ -117,7 +117,17 @@ def auth_exempt_path(path: str) -> bool:
         return True
     if path.startswith("/api/auth"):
         return True
-    if path.startswith("/api/v1"):
+    # Public API-key routes perform their own X-API-Key authentication.  Do not
+    # exempt the whole /api/v1 namespace: it also contains compute and scripting
+    # endpoints which must require a bearer token.
+    if path.startswith((
+        "/api/v1/quote/",
+        "/api/v1/ohlcv/",
+        "/api/v1/fundamentals/",
+        "/api/v1/watchlist/",
+    )):
+        return True
+    if path == "/api/v1/portfolio":
         return True
     if path.startswith("/api/public"):
         return True

@@ -32,10 +32,11 @@ def resolve_secret(
     component_name: str,
     insecure_defaults: tuple[str, ...] = (),
     secret_bytes: int = 32,
+    minimum_characters: int = 32,
 ) -> str:
     load_local_env()
     configured = os.getenv(env_var, "").strip()
-    if configured and configured not in insecure_defaults:
+    if configured and configured not in insecure_defaults and len(configured) >= minimum_characters:
         return configured
 
     if is_development_env():
@@ -49,7 +50,7 @@ def resolve_secret(
         return _ephemeral_secrets[env_var]
 
     raise RuntimeError(
-        f"{env_var} must be set for {component_name}; refusing to use an insecure default in "
+        f"{env_var} must be set to at least {minimum_characters} characters for {component_name}; refusing to use an insecure default in "
         f"{_runtime_env()!r} environment."
     )
 

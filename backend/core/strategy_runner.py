@@ -1,9 +1,5 @@
 from __future__ import annotations
 
-import ast
-import contextlib
-import io
-from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 from dataclasses import dataclass
 from typing import Any
 
@@ -601,56 +597,6 @@ EXAMPLE_STRATEGY_MAP: dict[str, Any] = {
 }
 
 
-def _run_inline_strategy(
-    code: str,
-    frame: pd.DataFrame,
-    context: dict[str, Any],
-) -> tuple[pd.Series | list[int], str, str]:
-    tree = ast.parse(code, mode="exec")
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.Import, ast.ImportFrom)):
-            raise ValueError("Inline strategy imports are disabled")
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in {"open", "exec", "eval", "compile", "__import__"}:
-            raise ValueError(f"Inline strategy blocked call: {node.func.id}")
-        # Block dunder traversal (e.g. ().__class__.__base__.__subclasses__()),
-        # which reaches arbitrary loaded classes and escapes the sandbox -> RCE.
-        if isinstance(node, ast.Attribute) and "__" in node.attr:
-            raise ValueError(f"Inline strategy blocked attribute access: {node.attr}")
-        if isinstance(node, ast.Name) and "__" in node.id:
-            raise ValueError(f"Inline strategy blocked name: {node.id}")
-    safe_builtins = {
-        "abs": abs,
-        "all": all,
-        "any": any,
-        "dict": dict,
-        "enumerate": enumerate,
-        "float": float,
-        "int": int,
-        "len": len,
-        "list": list,
-        "max": max,
-        "min": min,
-        "print": print,
-        "range": range,
-        "round": round,
-        "set": set,
-        "str": str,
-        "sum": sum,
-        "tuple": tuple,
-        "zip": zip,
-    }
-    scope: dict[str, Any] = {"pd": pd, "np": np, "__builtins__": safe_builtins}
-    out = io.StringIO()
-    err = io.StringIO()
-    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-        exec(compile(tree, "<inline_strategy>", "exec"), scope, scope)
-        fn = scope.get("generate_signals")
-        if not callable(fn):
-            raise ValueError("Inline strategy must define callable generate_signals(df, context)")
-        raw_signals = fn(frame.copy(), context.copy())
-    return raw_signals, out.getvalue(), err.getvalue()
-
-
 class StrategyRunner:
     def __init__(self, timeout_seconds: float = 2.0) -> None:
         self.timeout_seconds = timeout_seconds
@@ -723,15 +669,4 @@ class StrategyRunner:
                 return StrategyRunOutput(signals=self._validate_signals(signals, frame), stdout="", stderr="")
             raise ValueError(f"Unknown example strategy: {name}")
 
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            fut = pool.submit(_run_inline_strategy, strategy, frame, ctx)
-            try:
-                raw_signals, stdout, stderr = fut.result(timeout=self.timeout_seconds)
-            except FuturesTimeoutError as exc:
-                fut.cancel()
-                raise TimeoutError(f"Strategy execution exceeded timeout of {self.timeout_seconds}s") from exc
-        return StrategyRunOutput(
-            signals=self._validate_signals(raw_signals, frame),
-            stdout=stdout,
-            stderr=stderr,
-        )
+        raise ValueError("Inline Python strategies are disabled in the secure build; use a registered example strategy")

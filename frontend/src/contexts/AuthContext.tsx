@@ -27,8 +27,6 @@ type AuthContextValue = {
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 /** Raw context ref for optional (non-throwing) usage outside AuthProvider */
 export { AuthContext as AuthContextRef };
-const ACCESS_TOKEN_KEY = "ot-access-token";
-const REFRESH_TOKEN_KEY = "ot-refresh-token";
 const E2E_AUTO_LOGIN_ENABLED = import.meta.env.VITE_E2E_AUTO_LOGIN === "1";
 
 function encodeJwtPayload(payload: Record<string, unknown>): string {
@@ -39,19 +37,14 @@ function encodeJwtPayload(payload: Record<string, unknown>): string {
   return `x.${encoded}.y`;
 }
 
-function getE2eAuthTokens(): { accessToken: string; refreshToken: string } {
+function getE2eAuthToken(): string {
   const nowSeconds = Math.floor(Date.now() / 1000);
-  return {
-    accessToken: encodeJwtPayload({
+  return encodeJwtPayload({
       sub: "e2e-user",
       email: "e2e@example.com",
       role: "trader",
       exp: nowSeconds + 3600,
-    }),
-    refreshToken: encodeJwtPayload({
-      exp: nowSeconds + 7200,
-    }),
-  };
+    });
 }
 
 function parseJwtExp(token: string | null): number | null {
@@ -87,7 +80,6 @@ function parseJwtUser(token: string | null): AuthUser | null {
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [accessToken, setAccessToken] = useState<string | null>(null);
-  const [refreshToken, setRefreshToken] = useState<string | null>(null);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isInitializing, setIsInitializing] = useState(true);
@@ -98,6 +90,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       axios.create({
         baseURL: import.meta.env.VITE_API_BASE_URL || "/api",
         timeout: 30000,
+        withCredentials: true,
       }),
     [],
   );
@@ -111,30 +104,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(() => {
     clearRefreshTimer();
+    void authApi.post("/auth/logout").catch(() => undefined);
     setAccessToken(null);
-    setRefreshToken(null);
     setUser(null);
-    localStorage.removeItem(ACCESS_TOKEN_KEY);
-    localStorage.removeItem(REFRESH_TOKEN_KEY);
-  }, [clearRefreshTimer]);
+  }, [authApi, clearRefreshTimer]);
 
   const performRefresh = useCallback(async (): Promise<string | null> => {
-    if (!refreshToken) return null;
     try {
-      const { data } = await authApi.post<{ access_token: string; refresh_token: string; token_type: string }>("/auth/refresh", {
-        refresh_token: refreshToken,
-      });
+      const { data } = await authApi.post<{ access_token: string; token_type: string }>("/auth/refresh", {});
       setAccessToken(data.access_token);
-      setRefreshToken(data.refresh_token);
       setUser(parseJwtUser(data.access_token));
-      localStorage.setItem(ACCESS_TOKEN_KEY, data.access_token);
-      localStorage.setItem(REFRESH_TOKEN_KEY, data.refresh_token);
       return data.access_token;
     } catch {
       logout();
       return null;
     }
-  }, [authApi, logout, refreshToken]);
+  }, [authApi, logout]);
 
   const scheduleRefresh = useCallback(
     (token: string | null) => {
@@ -151,43 +136,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   useEffect(() => {
-    let storedAccessToken = localStorage.getItem(ACCESS_TOKEN_KEY);
-    let storedRefreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
-    if (!storedAccessToken && E2E_AUTO_LOGIN_ENABLED) {
-      const e2eTokens = getE2eAuthTokens();
-      storedAccessToken = e2eTokens.accessToken;
-      storedRefreshToken = e2eTokens.refreshToken;
-      localStorage.setItem(ACCESS_TOKEN_KEY, storedAccessToken);
-      localStorage.setItem(REFRESH_TOKEN_KEY, storedRefreshToken);
-    }
-    const storedUser = parseJwtUser(storedAccessToken);
-    const accessExp = parseJwtExp(storedAccessToken);
-    const now = Math.floor(Date.now() / 1000);
-
-    if (storedAccessToken && storedUser && accessExp && accessExp > now) {
-      setAccessToken(storedAccessToken);
-      setRefreshToken(storedRefreshToken);
-      setUser(storedUser);
+    if (E2E_AUTO_LOGIN_ENABLED) {
+      const token = getE2eAuthToken();
+      setAccessToken(token);
+      setUser(parseJwtUser(token));
       setIsInitializing(false);
       return;
     }
-
-    if (!storedRefreshToken) {
-      setIsInitializing(false);
-      return;
-    }
-
-    setRefreshToken(storedRefreshToken);
     void authApi
-      .post<{ access_token: string; refresh_token: string; token_type: string }>("/auth/refresh", {
-        refresh_token: storedRefreshToken,
-      })
+      .post<{ access_token: string; token_type: string }>("/auth/refresh", {})
       .then(({ data }) => {
         setAccessToken(data.access_token);
-        setRefreshToken(data.refresh_token);
         setUser(parseJwtUser(data.access_token));
-        localStorage.setItem(ACCESS_TOKEN_KEY, data.access_token);
-        localStorage.setItem(REFRESH_TOKEN_KEY, data.refresh_token);
       })
       .catch(() => {
         logout();
@@ -214,15 +174,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     async (email: string, password: string) => {
       setIsLoading(true);
       try {
-        const { data } = await authApi.post<{ access_token: string; refresh_token: string; token_type: string }>("/auth/login", {
+        const { data } = await authApi.post<{ access_token: string; token_type: string }>("/auth/login", {
           email,
           password,
         });
         setAccessToken(data.access_token);
-        setRefreshToken(data.refresh_token);
         setUser(parseJwtUser(data.access_token));
-        localStorage.setItem(ACCESS_TOKEN_KEY, data.access_token);
-        localStorage.setItem(REFRESH_TOKEN_KEY, data.refresh_token);
       } finally {
         setIsLoading(false);
       }

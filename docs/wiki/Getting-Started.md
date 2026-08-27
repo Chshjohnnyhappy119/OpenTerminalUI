@@ -10,6 +10,7 @@
 
 ```bash
 cp .env.example .env
+# Set POSTGRES_PASSWORD in .env to a unique, randomly generated value.
 docker compose up --build
 ```
 
@@ -26,7 +27,7 @@ App/API are served from backend container:
 ```bash
 python -m venv .venv
 .\.venv\Scripts\activate
-pip install -r backend/requirements.txt
+pip install --no-deps --require-hashes -r backend/requirements.lock
 $env:PYTHONPATH='.'
 uvicorn backend.main:app --reload --port 8000
 ```
@@ -34,7 +35,7 @@ uvicorn backend.main:app --reload --port 8000
 ### Frontend
 
 ```bash
-npm ci --prefix frontend
+npm ci --ignore-scripts --prefix frontend
 npm run dev --prefix frontend
 ```
 

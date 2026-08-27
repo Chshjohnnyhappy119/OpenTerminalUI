@@ -11,7 +11,7 @@ _anomalies_history = []
 
 def run_quality_scan(dataset_id: str) -> DataQualityRunResponse:
     # Deterministic pseudo-random generation based on dataset_id
-    h = hashlib.md5(dataset_id.encode()).hexdigest()
+    h = hashlib.sha256(dataset_id.encode()).hexdigest()
     scan_id = f"dq_scan_{h[:8]}"
 
     anomalies = []

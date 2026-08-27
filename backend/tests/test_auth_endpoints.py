@@ -97,9 +97,12 @@ def test_refresh_flow_invalidates_old_token() -> None:
     client = TestClient(app)
     tokens = _register_and_login(client, email="u3@example.com")
 
-    first = client.post("/api/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    old_refresh = client.cookies.get("otui_refresh")
+    assert old_refresh
+    first = client.post("/api/auth/refresh", json={})
     assert first.status_code == 200
-    second = client.post("/api/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    client.cookies.set("otui_refresh", old_refresh, path="/api/auth")
+    second = client.post("/api/auth/refresh", json={})
     assert second.status_code == 401
 
 
@@ -126,35 +129,19 @@ def test_role_authorization() -> None:
     assert allowed.status_code == 200
 
 
-def test_forgot_access_resets_password_and_revokes_refresh_tokens() -> None:
-    app, SessionLocal = _build_test_app()
+def test_forgot_access_cannot_reset_password_without_out_of_band_proof() -> None:
+    app, _ = _build_test_app()
     client = TestClient(app)
     email = "u5@example.com"
     old_password = "password123"
     new_password = "newpassword123"
-    tokens = _register_and_login(client, email=email, password=old_password)
+    _register_and_login(client, email=email, password=old_password)
 
-    reset = client.post("/api/auth/forgot-access", json={"email": email, "new_password": new_password})
-    assert reset.status_code == 204
+    reset = client.post("/api/auth/forgot-access", json={"email": email})
+    assert reset.status_code == 501
 
     old_login = client.post("/api/auth/login", json={"email": email, "password": old_password})
-    assert old_login.status_code == 401
+    assert old_login.status_code == 200
 
     new_login = client.post("/api/auth/login", json={"email": email, "password": new_password})
-    assert new_login.status_code == 200
-
-    refresh_with_old = client.post("/api/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
-    assert refresh_with_old.status_code == 401
-
-    db: Session = SessionLocal()
-    try:
-        user = db.query(User).filter(User.email == email).first()
-        assert user is not None
-        active_tokens = (
-            db.query(RefreshToken)
-            .filter(RefreshToken.user_id == user.id, RefreshToken.revoked_at.is_(None))
-            .count()
-        )
-        assert active_tokens == 1
-    finally:
-        db.close()
+    assert new_login.status_code == 401

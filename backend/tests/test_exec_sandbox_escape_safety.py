@@ -17,23 +17,23 @@ from backend.core.strategy_runner import StrategyRunner
 _ESCAPE_EXPR = "().__class__.__base__.__subclasses__()"
 
 
-def test_execute_python_blocks_dunder_traversal() -> None:
+def test_execute_python_rejects_dunder_traversal_without_execution() -> None:
     payload = PythonExecuteRequest(code=f"result = {_ESCAPE_EXPR}", timeout_seconds=2)
     try:
         asyncio.run(scripting.execute_python(payload))
     except Exception as exc:  # FastAPI HTTPException
-        assert "blocked" in str(getattr(exc, "detail", exc)).lower()
+        assert getattr(exc, "status_code", None) == 404
     else:
         raise AssertionError("Expected dunder attribute access to be blocked")
 
 
-def test_execute_python_blocks_subscript_dunder_globals() -> None:
+def test_execute_python_rejects_dunder_globals_without_execution() -> None:
     code = "def f():\n    pass\nresult = f.__globals__"
     payload = PythonExecuteRequest(code=code, timeout_seconds=2)
     try:
         asyncio.run(scripting.execute_python(payload))
     except Exception as exc:
-        assert "blocked" in str(getattr(exc, "detail", exc)).lower()
+        assert getattr(exc, "status_code", None) == 404
     else:
         raise AssertionError("Expected __globals__ access to be blocked")
 
@@ -55,4 +55,4 @@ def test_inline_strategy_blocks_dunder_traversal() -> None:
     )
     with pytest.raises(ValueError) as excinfo:
         StrategyRunner(timeout_seconds=2.0).run(strategy, frame)
-    assert "attribute" in str(excinfo.value).lower() or "blocked" in str(excinfo.value).lower()
+    assert "disabled in the secure build" in str(excinfo.value).lower()

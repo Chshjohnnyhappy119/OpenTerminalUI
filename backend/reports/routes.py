@@ -112,7 +112,7 @@ def _iso_day(day: date) -> str:
 
 def _stable_id(market: str, symbol: str, period_end: str, report_type: str) -> str:
     raw = f"{market}|{symbol}|{period_end}|{report_type}".encode("utf-8")
-    return hashlib.sha1(raw).hexdigest()[:16]
+    return hashlib.sha256(raw).hexdigest()[:16]
 
 @router.get("/reports/bulk-deals")
 async def bulk_deals() -> Dict[str, Any]:

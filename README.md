@@ -395,7 +395,9 @@ Request → L1 Cache (SQLite) → L2 Cache (Redis) → Primary Provider → Fall
 ```bash
 git clone https://github.com/Hitheshkaranth/OpenTerminalUI.git
 cd OpenTerminalUI
-cp .env.example .env      # add API keys if you have them
+cp .env.example .env
+# Set POSTGRES_PASSWORD in .env to a unique, randomly generated value.
+# Add market-data API keys only if you use those providers.
 docker compose up --build
 ```
 
@@ -411,8 +413,8 @@ docker compose up --build
 #   DATABASE_URL=sqlite+aiosqlite:////data/openterminal.db
 ```
 
-If host port 5432 or 8000 is already in use, set `POSTGRES_PORT` / `APP_PORT`
-in `.env` (see `.env.example`).
+PostgreSQL and Redis are internal-only and are not published on host ports. If
+host port 8000 is already in use, set `APP_PORT` in `.env`.
 
 ### Option 2: Local Development
 
@@ -421,7 +423,7 @@ in `.env` (see `.env.example`).
 ```bash
 python3.11 -m venv .venv
 source .venv/bin/activate
-pip install -r backend/requirements.txt
+pip install --no-deps --require-hashes -r backend/requirements.lock
 PYTHONPATH=. uvicorn backend.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
@@ -429,7 +431,7 @@ PYTHONPATH=. uvicorn backend.main:app --reload --host 127.0.0.1 --port 8000
 
 ```bash
 cd frontend
-npm ci
+npm ci --ignore-scripts
 npm run dev
 ```
 

@@ -471,10 +471,6 @@ type CustomJsIndicatorRecord = {
 export const CUSTOM_JS_INDICATORS_STORAGE_KEY = "chart:custom-js-indicators:v1";
 export const CUSTOM_JS_INDICATORS_UPDATED_EVENT = "chart:custom-js-indicators:updated";
 
-const MAX_CUSTOM_SCRIPT_LENGTH = 12000;
-const DANGEROUS_SCRIPT_PATTERN =
-  /\b(?:window|document|globalThis|Function|eval|XMLHttpRequest|fetch|WebSocket|importScripts|require|process|localStorage|sessionStorage|indexedDB)\b/;
-const customJsRunnerCache = new Map<string, (bars: Bar[], params: Record<string, unknown>) => unknown>();
 
 function sanitizeCustomId(input: string): string {
   return input.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
@@ -520,33 +516,8 @@ function writeCustomJsIndicators(rows: CustomJsIndicatorRecord[]) {
   emitCustomJsUpdated();
 }
 
-function compileCustomJsRunner(spec: CustomJsIndicatorRecord): (bars: Bar[], params: Record<string, unknown>) => unknown {
-  const script = String(spec.script || "").trim();
-  if (!script) throw new Error("Custom indicator script is required");
-  if (script.length > MAX_CUSTOM_SCRIPT_LENGTH) {
-    throw new Error(`Custom script exceeds max length ${MAX_CUSTOM_SCRIPT_LENGTH}`);
-  }
-  if (DANGEROUS_SCRIPT_PATTERN.test(script)) {
-    throw new Error("Custom script contains disallowed tokens");
-  }
-  const cacheKey = `${spec.id}|${script}`;
-  const cached = customJsRunnerCache.get(cacheKey);
-  if (cached) return cached;
-  let calculateFn: unknown;
-  try {
-    const factory = new Function(
-      `"use strict";\n${script}\n; if (typeof calculate !== "function") { throw new Error("Custom script must define calculate(bars, params)"); }\nreturn calculate;`,
-    );
-    calculateFn = factory();
-  } catch (error) {
-    throw new Error(`Custom script parse error: ${error instanceof Error ? error.message : "unknown error"}`);
-  }
-  if (typeof calculateFn !== "function") {
-    throw new Error("Custom script did not provide calculate(bars, params)");
-  }
-  const runner = (bars: Bar[], params: Record<string, unknown>) => (calculateFn as (rows: Bar[], p: Record<string, unknown>) => unknown)(bars, params);
-  customJsRunnerCache.set(cacheKey, runner);
-  return runner;
+function compileCustomJsRunner(_spec: CustomJsIndicatorRecord): (bars: Bar[], params: Record<string, unknown>) => unknown {
+  throw new Error("Custom JavaScript indicators are disabled in the secure build; use OpenScript instead");
 }
 
 function sanitizeRuntimeResult(

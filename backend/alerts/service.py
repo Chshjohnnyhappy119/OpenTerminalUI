@@ -12,6 +12,7 @@ from backend.alerts.scanner_rules import process_scanner_tick
 from backend.shared.db import SessionLocal
 from backend.models import AlertConditionType, AlertORM, AlertStatus, AlertTriggerORM
 from backend.services.marketdata_hub import MarketDataHub, get_marketdata_hub
+from backend.shared.safe_expression import evaluate_expression
 
 
 def _utcnow() -> datetime:
@@ -574,11 +575,9 @@ class AlertEvaluatorService:
                 return False
             if isinstance(node, ast.Name) and node.id not in {"tick", "ltp", "volume", "change_pct", "None", "True", "False"}:
                 return False
-        safe_globals = {"__builtins__": {}}
         safe_locals = {"tick": context, **context}
         try:
-            compiled = compile(tree, "<alert_expr>", "eval")
-            result = eval(compiled, safe_globals, safe_locals)  # noqa: S307
+            result = evaluate_expression(tree, safe_locals)
             return isinstance(result, bool) and result
         except Exception:
             return False

@@ -13,7 +13,6 @@ vi.mock("axios", async () => {
         data: {
           access_token:
             "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1MSIsImVtYWlsIjoidXNlckBleGFtcGxlLmNvbSIsInJvbGUiOiJ2aWV3ZXIiLCJleHAiOjQ3MDAwMDAwMDB9.sig",
-          refresh_token: "refresh-token-1",
           token_type: "bearer",
         },
       };
@@ -23,7 +22,6 @@ vi.mock("axios", async () => {
         data: {
           access_token:
             "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1MSIsImVtYWlsIjoidXNlckBleGFtcGxlLmNvbSIsInJvbGUiOiJ2aWV3ZXIiLCJleHAiOjQ3MDAwMDAwMDB9.sig",
-          refresh_token: "refresh-token-2",
           token_type: "bearer",
         },
       };

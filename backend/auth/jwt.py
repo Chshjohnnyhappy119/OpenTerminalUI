@@ -4,7 +4,8 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from jose import JWTError, jwt
+import jwt
+from jwt import InvalidTokenError
 
 from backend.config.security import get_jwt_secret
 
@@ -51,7 +52,7 @@ def create_refresh_token(subject: str, email: str, role: str, jti: str | None = 
 def decode_token(token: str) -> dict[str, Any]:
     try:
         return jwt.decode(token, _secret(), algorithms=[ALGORITHM])
-    except JWTError as exc:
+    except InvalidTokenError as exc:
         raise ValueError("Invalid or expired token") from exc
 
 
